@@ -21,6 +21,9 @@ import java.io.InputStream;
 
 public class CaptureActivity extends AppCompatActivity {
 
+    private static final float CONFIDENCE_THRESHOLD = 0.60f;
+    private static final float CROP_MASS_THRESHOLD = 0.50f;
+
     private ImageView imagePreview;
     private Bitmap selectedBitmap;
     private String crop;
@@ -46,7 +49,7 @@ public class CaptureActivity extends AppCompatActivity {
 
         btnAnalyze = findViewById(R.id.btnAnalyze);
         try {
-            classifier = new Classifier(this);
+            classifier = Classifier.getInstance(this);
         } catch (Exception e) {
             Toast.makeText(this, "Model load failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -160,7 +163,7 @@ public class CaptureActivity extends AppCompatActivity {
             Toast.makeText(this, "Model not loaded", Toast.LENGTH_SHORT).show();
             return;
         }
-        Classifier.Result result = classifier.classify(selectedBitmap);
+        Classifier.Result result = classifier.classify(selectedBitmap, crop);
 
         String imagePath = null;
         try {
@@ -172,7 +175,10 @@ public class CaptureActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
 
         Intent intent;
-        if (result.confidence < 0.60f) {
+        // Uncertain if the top class is weak, or if the model barely thinks
+        // the photo shows the chosen crop at all. Both thresholds are provisional
+        // until they are calibrated on a held-out validation set.
+        if (result.confidence < CONFIDENCE_THRESHOLD || result.cropMass < CROP_MASS_THRESHOLD) {
             intent = new Intent(this, UncertainActivity.class);
             intent.putExtra("imagePath", imagePath);
         } else {

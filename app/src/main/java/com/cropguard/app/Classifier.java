@@ -27,7 +27,18 @@ public class Classifier {
     private Interpreter interpreter;
     private final List<String> labels = new ArrayList<>();
 
-    public Classifier(Context context) throws IOException {
+    // One shared instance: the model is loaded once per app process,
+    // not again on every screen that needs it.
+    private static Classifier instance;
+
+    public static synchronized Classifier getInstance(Context context) throws IOException {
+        if (instance == null) {
+            instance = new Classifier(context.getApplicationContext());
+        }
+        return instance;
+    }
+
+    private Classifier(Context context) throws IOException {
         Interpreter.Options options = new Interpreter.Options();
         options.setNumThreads(4);
         interpreter = new Interpreter(loadModelFile(context), options);
@@ -79,22 +90,45 @@ public class Classifier {
         return buffer;
     }
 
-    // Run inference and return the top result
+    // Run inference over all classes and return the top result
     public Result classify(Bitmap bitmap) {
+        return classify(bitmap, null);
+    }
+
+    // Run inference, considering only the classes of the crop the farmer chose
+    // (labels are prefixed "maize_", "cassava_", "cashew_"). The model's softmax
+    // covers all 17 classes, so the chosen crop's scores are renormalized to sum to 1.
+    // Pass null to consider every class.
+    public synchronized Result classify(Bitmap bitmap, String crop) {
         ByteBuffer input = preprocess(bitmap);
         float[][] output = new float[1][labels.size()];
         interpreter.run(input, output);
+        float[] scores = output[0];
 
-        // Find the highest-scoring class
-        int bestIdx = 0;
-        float bestScore = output[0][0];
-        for (int i = 1; i < labels.size(); i++) {
-            if (output[0][i] > bestScore) {
-                bestScore = output[0][i];
+        String prefix = crop == null ? null : crop.toLowerCase() + "_";
+        float total = 0f;
+        for (int i = 0; i < labels.size(); i++) {
+            if (prefix == null || labels.get(i).startsWith(prefix)) total += scores[i];
+        }
+        if (prefix != null && total <= 0f) {
+            // Unknown crop name: fall back to all classes
+            prefix = null;
+            total = 1f;
+        }
+
+        int bestIdx = -1;
+        float bestScore = -1f;
+        for (int i = 0; i < labels.size(); i++) {
+            if (prefix != null && !labels.get(i).startsWith(prefix)) continue;
+            float s = prefix == null ? scores[i] : scores[i] / total;
+            if (s > bestScore) {
+                bestScore = s;
                 bestIdx = i;
             }
         }
-        return new Result(labels.get(bestIdx), bestScore, output[0]);
+        // cropMass is how much of the model's belief fell on the chosen crop at all;
+        // a low value suggests the photo may not be of that crop.
+        return new Result(labels.get(bestIdx), bestScore, scores, prefix == null ? 1f : total);
     }
 
     public List<String> getLabels() {
@@ -106,16 +140,18 @@ public class Classifier {
         public final String label;
         public final float confidence;
         public final float[] allScores;
+        public final float cropMass;
 
-        public Result(String label, float confidence, float[] allScores) {
+        public Result(String label, float confidence, float[] allScores, float cropMass) {
             this.label = label;
             this.confidence = confidence;
             this.allScores = allScores;
+            this.cropMass = cropMass;
         }
     }
 
     // Get the model's score for a SPECIFIC class index, given a bitmap
-    public float scoreForClass(Bitmap bitmap, int classIndex) {
+    public synchronized float scoreForClass(Bitmap bitmap, int classIndex) {
         ByteBuffer input = preprocess(bitmap);
         float[][] output = new float[1][labels.size()];
         interpreter.run(input, output);
