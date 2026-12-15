@@ -1,6 +1,6 @@
 # CropGuard
 
-An offline-first Android application for crop disease diagnosis, built for farmers in connectivity-limited regions of Ghana. CropGuard uses an on-device quantized deep learning model to identify diseases in **cashew**, **cassava**, and **maize** from leaf images, and provides actionable treatment recommendations sourced from Ghanaian agricultural authorities.
+An offline-first Android application for crop disease diagnosis, built for farmers in connectivity-limited regions of Ghana. CropGuard uses an on-device, 8-bit-weight quantized deep learning model to identify diseases in **cashew**, **cassava**, and **maize** from leaf images, and provides actionable treatment recommendations sourced from Ghanaian agricultural authorities.
 
 ---
 
@@ -10,7 +10,9 @@ An offline-first Android application for crop disease diagnosis, built for farme
 - **17 conditions detected** across 3 crops (cashew, cassava, maize), including healthy states.
 - **Camera & gallery input** — capture a leaf photo or pick from gallery.
 - **Treatment recommendations** — verified protocols from COCOBOD/CRIG (cashew), IITA/CSIR-CRI (cassava), and MOFA PPRSD (maize).
-- **Confidence scoring** — shows prediction confidence with a visual ring indicator. Low-confidence results trigger an uncertainty screen advising the farmer to re-scan or consult an extension officer.
+- **Crop-aware diagnosis** — predictions are restricted to the conditions of the crop the farmer selects, so a maize photo is never labelled as a cashew disease.
+- **Confidence scoring** — shows prediction confidence with a visual ring indicator. Low-confidence results, or photos the model doesn't recognise as the chosen crop, trigger an uncertainty screen advising the farmer to re-scan or consult an extension officer.
+- **Explainable results** — an on-device occlusion heatmap highlights the parts of the leaf that most influenced the diagnosis.
 
 ## Supported Conditions
 
@@ -38,7 +40,7 @@ An offline-first Android application for crop disease diagnosis, built for farme
                      └──────────────┘      └──────────────┘
 ```
 
-- **Classifier.java** — Loads the quantized EfficientNet-Lite0 model (`.tflite`), preprocesses 224×224 RGB input, and runs inference using TensorFlow Lite with 4-thread CPU execution.
+- **Classifier.java** — Loads the quantized EfficientNet-B0 model (`.tflite`) once per app process, preprocesses 224×224 RGB input (raw 0–255 values; the model normalizes internally), runs inference with TensorFlow Lite on 4 CPU threads, restricts the result to the selected crop's classes, and computes occlusion heatmaps for explanations.
 - **TreatmentData.java** — Maps model output labels to human-readable disease descriptions and treatment protocols verified by Ghanaian agricultural authorities.
 - **UncertainActivity.java** — Handles low-confidence predictions, advising re-scan or expert consultation.
 
@@ -50,7 +52,7 @@ An offline-first Android application for crop disease diagnosis, built for farme
 |-------|-----------|
 | **Language** | Java |
 | **ML Runtime** | TensorFlow Lite (Google AI Edge LiteRT 1.0.1) |
-| **Model** | EfficientNet-Lite0, INT8 quantized (~4 MB) |
+| **Model** | EfficientNet-B0, dynamic-range quantized (8-bit weights, float activations, ~4.6 MB) |
 | **Camera** | Android Camera2 API |
 | **Min SDK** | Android 8.0 (API 26) |
 | **Target SDK** | Android 15 (API 36) |
@@ -69,7 +71,7 @@ An offline-first Android application for crop disease diagnosis, built for farme
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/SamuelNadutey/CropGuard.git
+   git clone https://github.com/samuelnadutey/cropguard.git
    ```
 
 2. Open the project in Android Studio.
@@ -86,11 +88,12 @@ A pre-built APK is available for direct installation on Android devices — side
 
 ## Model Details
 
-- **Architecture:** EfficientNet-Lite0 (MobileNet-family, optimized for edge)
+- **Architecture:** EfficientNet-B0 (squeeze-and-excitation blocks, swish activations), with ImageNet-style normalization built into the graph
 - **Training:** Transfer learning with TensorFlow Lite Model Maker on a custom dataset of Ghanaian crop images
-- **Quantization:** Post-training INT8 quantization — reduces model size from ~16 MB (FP32) to ~4 MB while maintaining 94% classification accuracy
+- **Quantization:** Post-training dynamic-range quantization — weights are stored as INT8 and activations stay in FP32, reducing the model to ~4.6 MB
+- **Accuracy:** see the training notebook in `training/` for the dataset split, test accuracy and per-class confusion matrix
 - **Input:** 224 × 224 × 3 (RGB)
-- **Output:** 17-class softmax probability vector
+- **Output:** 17-class softmax probability vector (renormalized over the selected crop's classes in the app)
 
 ---
 

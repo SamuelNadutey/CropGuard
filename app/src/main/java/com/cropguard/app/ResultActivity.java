@@ -46,7 +46,7 @@ public class ResultActivity extends AppCompatActivity {
         }
         currentLabel = label;
         try {
-            classifier = new Classifier(this);
+            classifier = Classifier.getInstance(this);
         } catch (Exception ignored) {}
 
         findViewById(R.id.btnExplain).setOnClickListener(v -> runExplanation());
