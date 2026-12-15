@@ -16,3 +16,6 @@ local.properties
 
 # IDE settings
 .idea/
+
+# Never commit API tokens
+kaggle.json
